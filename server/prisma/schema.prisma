@@ -1,0 +1,236 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../node_modules/.prisma/client"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String   @unique
+  password  String
+  role      Role     @default(MEMBER)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  projectsOwned  Project[]       @relation("ProjectOwner")
+  projectMembers ProjectMember[]
+  tasksCreated   Task[]          @relation("TaskCreator")
+  tasksAssigned  Task[]          @relation("TaskAssignee")
+  submissions    Submission[]
+  reviews        Review[]
+  issuesOwned    Issue[]
+  risksOwned     Risk[]
+  comments       Comment[]
+  notifications  Notification[]
+  auditLogs      AuditLog[]
+}
+
+enum Role {
+  ADMIN
+  PM
+  MEMBER
+  REVIEWER
+}
+
+model Project {
+  id          Int       @id @default(autoincrement())
+  name        String
+  description String?   @db.Text
+  ownerId     Int
+  owner       User      @relation("ProjectOwner", fields: [ownerId], references: [id])
+  status      String    @default("Planning")
+  startDate   DateTime?
+  deadline    DateTime?
+  priority    String    @default("Medium")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  members        ProjectMember[]
+  tasks          Task[]
+  workflowLevels WorkflowLevel[]
+  issues         Issue[]
+  risks          Risk[]
+  auditLogs      AuditLog[]
+}
+
+model ProjectMember {
+  id        Int      @id @default(autoincrement())
+  projectId Int
+  userId    Int
+  role      String   // e.g., "Manager", "Developer", "Reviewer"
+  
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId])
+}
+
+model WorkflowLevel {
+  id                 Int      @id @default(autoincrement())
+  projectId          Int
+  name               String
+  levelOrder         Int
+  requiredRole       String?
+  specificApproverId Int?
+  isMandatory        Boolean  @default(true)
+  requireMultiple    Boolean  @default(false)
+  
+  project            Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+model Task {
+  id                    Int       @id @default(autoincrement())
+  title                 String
+  description           String?   @db.Text
+  projectId             Int
+  creatorId             Int
+  assigneeId            Int?
+  status                String    @default("Backlog")
+  priority              String    @default("Medium")
+  dueDate               DateTime?
+  submissionRequirement Boolean   @default(true)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  creator     User              @relation("TaskCreator", fields: [creatorId], references: [id])
+  assignee    User?             @relation("TaskAssignee", fields: [assigneeId], references: [id])
+  
+  dependencies TaskDependency[] @relation("DependentTasks")
+  blocks       TaskDependency[] @relation("BlockingTasks")
+  submissions  Submission[]
+  issues       Issue[]
+  comments     Comment[]
+}
+
+model TaskDependency {
+  id               Int  @id @default(autoincrement())
+  taskId           Int
+  dependsOnTaskId  Int
+  
+  task             Task @relation("DependentTasks", fields: [taskId], references: [id], onDelete: Cascade)
+  dependsOnTask    Task @relation("BlockingTasks", fields: [dependsOnTaskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, dependsOnTaskId])
+}
+
+model Submission {
+  id        Int      @id @default(autoincrement())
+  taskId    Int
+  version   Int
+  submitterId Int
+  message   String?  @db.Text
+  fileUrl   String?
+  status    String   @default("Submitted")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  submitter User     @relation(fields: [submitterId], references: [id])
+  reviews   Review[]
+  comments  Comment[]
+}
+
+model Review {
+  id              Int      @id @default(autoincrement())
+  submissionId    Int
+  reviewerId      Int
+  workflowLevelId Int?
+  decision        String   // "Approved", "Rejected", "Changes Requested"
+  comment         String   @db.Text
+  createdAt       DateTime @default(now())
+
+  submission      Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  reviewer        User       @relation(fields: [reviewerId], references: [id])
+}
+
+model Issue {
+  id           Int      @id @default(autoincrement())
+  title        String
+  description  String   @db.Text
+  severity     String
+  priority     String
+  ownerId      Int?
+  relatedTaskId Int?
+  projectId    Int
+  status       String   @default("Open")
+  resolution   String?  @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  project      Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  owner        User?    @relation(fields: [ownerId], references: [id])
+  relatedTask  Task?    @relation(fields: [relatedTaskId], references: [id], onDelete: SetNull)
+  comments     Comment[]
+}
+
+model Risk {
+  id          Int      @id @default(autoincrement())
+  title       String
+  description String   @db.Text
+  probability Int      // 1-5
+  impact      Int      // 1-5
+  ownerId     Int?
+  mitigation  String?  @db.Text
+  projectId   Int
+  status      String   @default("Active")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  owner       User?    @relation(fields: [ownerId], references: [id])
+}
+
+model Comment {
+  id         Int      @id @default(autoincrement())
+  content    String   @db.Text
+  authorId   Int
+  entityType String   // "Task", "Submission", "Issue"
+  entityId   Int
+  isEdited   Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  author       User        @relation(fields: [authorId], references: [id])
+  
+  // Optional relations to satisfy Prisma foreign keys if we want strict referencing
+  task         Task?       @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  taskId       Int?
+  submission   Submission? @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  submissionId Int?
+  issue        Issue?      @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  issueId      Int?
+}
+
+model AuditLog {
+  id            Int      @id @default(autoincrement())
+  timestamp     DateTime @default(now())
+  userId        Int?
+  action        String
+  entityType    String
+  entityId      Int?
+  projectId     Int?
+  description   String   @db.Text
+  ipAddress     String?
+  correlationId String?
+  
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  project       Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+}
+
+model Notification {
+  id         Int      @id @default(autoincrement())
+  userId     Int
+  type       String
+  message    String
+  entityType String?
+  entityId   Int?
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
